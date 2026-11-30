@@ -64,7 +64,7 @@ type BuildSequenceEntryFuture = concurrent.futures.Future[BuildSequenceEntry]
 type DependencyNodeSet = set[dependency_graph.DependencyNode]
 
 
-@click.command()
+@click.command(cls=clickext.BuildCommand)
 @click.option(
     "--wheel-server-url",
     default="",
@@ -127,10 +127,7 @@ def build(
     print(entry.wheel_filename)
 
 
-build._fromager_show_build_settings = True  # type: ignore
-
-
-@click.command()
+@click.command(cls=clickext.BuildCommand)
 @click.option(
     "-f",
     "--force",
@@ -214,9 +211,6 @@ def build_sequence(
     metrics.summarize(wkctx, "Building")
 
     _summary(wkctx, entries)
-
-
-build_sequence._fromager_show_build_settings = True  # type: ignore
 
 
 def _summary(ctx: context.WorkContext, entries: list[BuildSequenceEntry]) -> None:
@@ -660,7 +654,7 @@ def _nodes_to_string(nodes: typing.Iterable[dependency_graph.DependencyNode]) ->
     return ", ".join(sorted(node.key for node in nodes))
 
 
-@click.command()
+@click.command(cls=clickext.BuildCommand)
 @click.option(
     "-f",
     "--force",
@@ -794,6 +788,3 @@ def build_parallel(
 
     metrics.summarize(wkctx, "Building in parallel")
     _summary(wkctx, built_entries)
-
-
-build_parallel._fromager_show_build_settings = True  # type: ignore
