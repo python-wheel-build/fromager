@@ -18,6 +18,22 @@ queue_rules:
       # Fork PRs that change workflows are merged by hand. So are fork PRs
       # without "Allow edits by maintainers", since Mergify can't update
       # them. Merge those only after approval and the checks below pass.
+      #
+      # This check does not catch a fork PR that only predates a workflow
+      # change on main: rebasing it writes the new workflow files to the
+      # fork, which needs the "workflows" permission of the Mergify app
+      # (accept it in the Mergify dashboard, owners only). If the queue
+      # still fails with "branch update failed", rebase the branch by hand.
+      #
+      # Deliberately not changed, so nobody has to rediscover why:
+      # - No condition for "main changed workflows since the merge base":
+      #   Mergify has no such condition, "#commits-behind" is not it.
+      # - No "update_method: merge": it needs checks on a draft PR, which
+      #   conflicts with "max_parallel_checks: 1" above, and it still
+      #   writes workflow files to the fork.
+      # - "Require branches to be up to date" stays on in branch
+      #   protection: turning it off only hides the problem and lets PRs
+      #   merge without being tested against current main.
       - or:
           - head-repo-full-name=python-wheel-build/fromager
           - "-files~=^\\.github/workflows/"
