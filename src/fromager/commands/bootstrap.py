@@ -12,6 +12,7 @@ from fromager.dependency_graph import DependencyNode
 
 from .. import (
     bootstrapper,
+    clickext,
     context,
     dependency_graph,
     metrics,
@@ -57,7 +58,7 @@ def _get_requirements_from_args(
     return to_build
 
 
-@click.command()
+@click.command(cls=clickext.BuildCommand)
 @click.option(
     "-r",
     "--requirements-file",
@@ -448,10 +449,7 @@ def write_constraints_file(
     return ret
 
 
-bootstrap._fromager_show_build_settings = True  # type: ignore
-
-
-@click.command()
+@click.command(cls=clickext.BuildCommand)
 @click.option(
     "-r",
     "--requirements-file",
