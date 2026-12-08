@@ -16,6 +16,7 @@ import requests_mock
 import resolvelib
 import yaml
 from packaging.requirements import Requirement
+from packaging.tags import Tag
 from packaging.version import Version
 
 from fromager import (
@@ -952,9 +953,11 @@ def _record_download(
 
 
 def _set_existing_wheel_build_tag_hook(
-    ctx: context.WorkContext, suffixes: list[str]
+    ctx: context.WorkContext,
+    suffixes: list[str],
+    build_number_hook: typing.Callable[..., int] | None = None,
 ) -> None:
-    """Configure a hook and changelog for build-tag lookup tests."""
+    """Configure wheel tag hooks and a changelog for cache lookup tests."""
 
     def hook(**kwargs: object) -> list[str]:
         return suffixes
@@ -962,7 +965,9 @@ def _set_existing_wheel_build_tag_hook(
     ctx.settings._settings = ctx.settings._settings.model_copy(
         update={
             "changelog": {"cpu": ["test entry"]},
-            "wheels": WheelSettings(build_tag_hook=hook),
+            "wheels": WheelSettings(
+                build_tag_hook=hook, build_number_hook=build_number_hook
+            ),
         }
     )
     ctx.settings._pbi_cache.clear()
@@ -1067,14 +1072,44 @@ def test_is_wheel_built_propagates_build_tag_hook_error(
             build_command._is_wheel_built(ctx, "test-pkg", version)
 
 
+@pytest.mark.parametrize("use_number_hook", [False, True])
 def test_is_wheel_built_propagates_inconsistent_build_tag(
-    tmp_path: pathlib.Path,
+    tmp_path: pathlib.Path, use_number_hook: bool
 ) -> None:
     """A higher build number with the expected suffix remains an error."""
     ctx = _context_for_existing_wheel(tmp_path)
-    _set_existing_wheel_build_tag_hook(ctx, ["aaa"])
     version = Version("1.3.2")
-    filename = "test_pkg-1.3.2-2_aaa-py3-none-any.whl"
+
+    def number_hook(
+        *, ctx: context.WorkContext, req: Requirement, version: Version
+    ) -> int:
+        assert str(version) == "1.3.2"
+        return 2
+
+    def suffix_hook(
+        *,
+        ctx: context.WorkContext,
+        req: Requirement,
+        version: Version,
+        wheel_tags: frozenset[Tag],
+    ) -> list[str]:
+        assert str(version) == "1.3.2"
+        assert wheel_tags == {Tag("py3", "none", "any")}
+        return ["aaa"]
+
+    ctx.settings._settings = ctx.settings._settings.model_copy(
+        update={
+            "changelog": {"cpu": ["test entry"]},
+            "wheels": WheelSettings(
+                build_number_hook=number_hook if use_number_hook else None,
+                build_tag_hook=suffix_hook,
+            ),
+        }
+    )
+    # Both hooks get the source version even when the candidate spells it differently.
+    filename = "test_pkg-1.3.2.0-3_aaa-py3-none-any.whl"
+    expected = (2 if use_number_hook else 1, "_aaa")
+    error = f"test-pkg 1.3.2: cached build tag (3, '_aaa') is higher than expected {expected}"
 
     with requests_mock.Mocker() as r:
         r.get(
@@ -1082,7 +1117,7 @@ def test_is_wheel_built_propagates_inconsistent_build_tag(
             json=_wheel_index_for_filenames(_LOCAL_WHEEL_SERVER, [filename]),
             headers={"Content-Type": _PYPI_SIMPLE_JSON_CONTENT_TYPE},
         )
-        with pytest.raises(ValueError, match=r"changelog.*inconsistent"):
+        with pytest.raises(ValueError, match=re.escape(error)):
             build_command._is_wheel_built(ctx, "test-pkg", version)
 
 

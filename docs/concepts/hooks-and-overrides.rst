@@ -99,8 +99,8 @@ a callable.
 
 See :doc:`/customization` for examples and argument details.
 
-Configured Wheel Build Tag Hook
--------------------------------
+Configured Wheel Build Tag Hooks
+--------------------------------
 
 .. versionadded:: 0.99.0
 
@@ -108,3 +108,10 @@ The ``wheels.build_tag_hook`` setting names one callable with a Python
 import string in global ``settings.yaml``. Its return value supplies
 wheel filename suffixes during builds and cache lookups. See
 :doc:`/customization` for the configuration and hook signature.
+
+.. versionadded:: 0.107.0
+
+The ``wheels.build_number_hook`` setting names a callable that supplies the
+numeric part of the build tag for source wheels. Fromager computes this number
+before it calls the suffix hook. Cache lookups and fresh builds use the same
+number. See :doc:`/customization` for the configuration and hook signature.

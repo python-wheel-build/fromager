@@ -211,6 +211,16 @@ class Settings:
             return None
         return self._settings.wheels.build_tag_hook
 
+    @property
+    def build_number_hook(self) -> typing.Callable[..., int] | None:
+        """Get the configured wheel build number hook, if any.
+
+        .. versionadded:: 0.107.0
+        """
+        if self._settings.wheels is None:
+            return None
+        return self._settings.wheels.build_number_hook
+
     def variant_changelog(self) -> list[str]:
         """Get global changelog for current variant"""
         return list(self._settings.changelog.get(self.variant, []))

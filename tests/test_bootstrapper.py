@@ -776,56 +776,68 @@ def _make_cache_bootstrapper(
 
 
 def _set_cache_build_tag_hook(
-    ctx: WorkContext, hook: typing.Callable[..., list[str]]
+    ctx: WorkContext,
+    hook: typing.Callable[..., list[str]],
+    build_number_hook: typing.Callable[..., int] | None = None,
 ) -> None:
-    """Configure a build tag hook for cache lookup tests."""
+    """Configure wheel tag hooks for cache lookup tests."""
     ctx.settings._settings = ctx.settings._settings.model_copy(
-        update={"wheels": WheelSettings(build_tag_hook=hook)}
+        update={
+            "wheels": WheelSettings(
+                build_tag_hook=hook, build_number_hook=build_number_hook
+            )
+        }
     )
 
 
+@pytest.mark.parametrize("use_number_hook", [False, True])
 def test_cache_lookup_checks_all_local_build_tags(
-    testdata_context: WorkContext,
+    testdata_context: WorkContext, use_number_hook: bool
 ) -> None:
-    """A stale local suffix does not hide a wheel with the expected suffix."""
+    """A stale local tag does not hide the expected wheel."""
+    number = 2 if use_number_hook else 1
+    number_hook = Mock(return_value=number) if use_number_hook else None
 
     def hook(**kwargs: object) -> list[str]:
         return ["zzz"]
 
-    _set_cache_build_tag_hook(testdata_context, hook)
+    _set_cache_build_tag_hook(testdata_context, hook, number_hook)
     req = Requirement("test-pkg")
     version = Version("1.0.1")
-    stale = testdata_context.wheels_build / "test_pkg-1.0.1-1_aaa-py3-none-any.whl"
-    matching = testdata_context.wheels_build / "test_pkg-1.0.1-1_zzz-py3-none-any.whl"
-    stale.touch()
+    build_dir = testdata_context.wheels_build
+    if use_number_hook:
+        (build_dir / "test_pkg-1.0.1-1_zzz-py3-none-any.whl").touch()
+    (build_dir / f"test_pkg-1.0.1-{number}_aaa-py3-none-any.whl").touch()
+    matching = build_dir / f"test_pkg-1.0.1-{number}_zzz-py3-none-any.whl"
     matching.touch()
 
     with patch(
         "fromager.bootstrapper._cache._extract_build_reqs_from_wheel",
         return_value=None,
     ):
-        wheel, _ = _look_for_existing_wheel(
-            testdata_context, req, version, testdata_context.wheels_build
-        )
+        wheel, _ = _look_for_existing_wheel(testdata_context, req, version, build_dir)
 
     assert wheel == matching
 
 
+@pytest.mark.parametrize("use_number_hook", [False, True])
 def test_cache_lookup_checks_all_remote_build_tags(
-    testdata_context: WorkContext,
+    testdata_context: WorkContext, use_number_hook: bool
 ) -> None:
-    """A stale remote suffix does not hide a wheel with the expected suffix."""
+    """A stale remote tag does not hide the expected wheel."""
+    number = 2 if use_number_hook else 1
+    number_hook = Mock(return_value=number) if use_number_hook else None
 
     def hook(**kwargs: object) -> list[str]:
         return ["zzz"]
 
-    _set_cache_build_tag_hook(testdata_context, hook)
+    _set_cache_build_tag_hook(testdata_context, hook, number_hook)
     req = Requirement("test-pkg")
     version = Version("1.0.1")
     cache_url = "https://cache.test/simple"
     testdata_context.wheel_server_url = cache_url
     stale_url = f"{cache_url}/test_pkg-1.0.1-1_aaa-py3-none-any.whl"
-    matching_name = "test_pkg-1.0.1-1_zzz-py3-none-any.whl"
+    matching_name = f"test_pkg-1.0.1-{number}_zzz-py3-none-any.whl"
     matching_url = f"{cache_url}/{matching_name}"
     matching = testdata_context.wheels_downloads / matching_name
 
@@ -850,15 +862,22 @@ def test_cache_lookup_checks_all_remote_build_tags(
     )
 
 
+@pytest.mark.parametrize("use_number_hook", [False, True])
 def test_cache_lookup_propagates_build_tag_hook_error(
-    testdata_context: WorkContext,
+    testdata_context: WorkContext, use_number_hook: bool
 ) -> None:
     """Invalid hook output fails the lookup instead of becoming a cache miss."""
 
     def hook(**kwargs: object) -> list[str]:
         return ["bad-suffix"]
 
-    _set_cache_build_tag_hook(testdata_context, hook)
+    number_hook = Mock(return_value=-1) if use_number_hook else None
+    _set_cache_build_tag_hook(testdata_context, hook, number_hook)
+    error = (
+        "build_number_hook.*nonnegative integer"
+        if use_number_hook
+        else "invalid segment"
+    )
     req = Requirement("test-pkg")
     version = Version("1.0.1")
     cache_url = "https://cache.test/simple"
@@ -871,7 +890,7 @@ def test_cache_lookup_propagates_build_tag_hook_error(
             return_value=[(wheel_url, version)],
         ),
         patch("fromager.wheels.download_wheel") as download,
-        pytest.raises(ValueError, match="invalid segment"),
+        pytest.raises(ValueError, match=error),
     ):
         _download_wheel_from_cache(testdata_context, cache_url, req, version)
 

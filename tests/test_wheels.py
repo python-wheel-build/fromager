@@ -365,6 +365,45 @@ def test_add_extra_metadata_allows_legitimate_double_dots(
     mock_run.assert_called_once()
 
 
+@pytest.mark.parametrize("number", [0, 2])
+def test_repack_stamps_hook_build_number(
+    testdata_context: context.WorkContext,
+    tmp_path: pathlib.Path,
+    number: int,
+) -> None:
+    """The hook sets the build number in the filename and wheel metadata."""
+    hook = Mock(return_value=number)
+    testdata_context.settings._settings = (
+        testdata_context.settings._settings.model_copy(
+            update={"wheels": WheelSettings(build_number_hook=hook)}
+        )
+    )
+    req = Requirement("test-pkg")
+    version = Version("1.0.1")
+    base = "test_pkg-1.0.1"
+    wheel_file = tmp_path / f"{base}-py3-none-any.whl"
+    wheel_metadata = "Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n"
+    with zipfile.ZipFile(wheel_file, "w") as wheel:
+        wheel.writestr(f"{base}.dist-info/METADATA", "Name: test-pkg\nVersion: 1.0.1\n")
+        wheel.writestr(f"{base}.dist-info/WHEEL", wheel_metadata)
+
+    result = wheels.add_extra_metadata_to_wheels(
+        ctx=testdata_context,
+        req=req,
+        version=version,
+        extra_environ={},
+        sdist_root_dir=tmp_path,
+        wheel_file=wheel_file,
+    )
+
+    assert result == tmp_path / f"{base}-{number}-py3-none-any.whl"
+    assert list(tmp_path.glob("*.whl")) == [result]
+    with zipfile.ZipFile(result) as wheel:
+        assert f"Build: {number}".encode() in wheel.read(f"{base}.dist-info/WHEEL")
+        assert f"{base}.dist-info/{wheels.FROMAGER_BUILD_SETTINGS}" in wheel.namelist()
+    hook.assert_called_once_with(ctx=testdata_context, req=req, version=version)
+
+
 def test_log_existing_sboms_when_present(
     tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -861,6 +900,72 @@ class TestGetBuildTag:
         )
         assert result == ()
         assert calls == []
+
+
+class TestBuildNumberHook:
+    """Test the numeric hook and its composition with the suffix hook."""
+
+    def test_hook_uses_public_version_and_keeps_suffix_input(
+        self, testdata_context: context.WorkContext
+    ) -> None:
+        """Numeric zero is explicit and can receive a suffix."""
+        number_hook = Mock(return_value=0)
+        suffix_hook = Mock(return_value=["cpu"])
+        testdata_context.settings._settings = (
+            testdata_context.settings._settings.model_copy(
+                update={
+                    "wheels": WheelSettings(
+                        build_number_hook=number_hook, build_tag_hook=suffix_hook
+                    )
+                }
+            )
+        )
+        req = Requirement("test-pkg")
+        version = Version("1.0.1+local")
+        tags = frozenset({Tag("py3", "none", "any")})
+
+        result = wheels.get_build_tag(
+            ctx=testdata_context, req=req, version=version, wheel_tags=tags
+        )
+
+        assert result == (0, "_cpu")
+        number_hook.assert_called_once_with(
+            ctx=testdata_context, req=req, version=Version("1.0.1")
+        )
+        suffix_hook.assert_called_once_with(
+            ctx=testdata_context, req=req, version=version, wheel_tags=tags
+        )
+
+    @pytest.mark.parametrize("value", [True, -1, "2", 2.0, None])
+    def test_hook_rejects_invalid_numbers(
+        self, tmp_context: context.WorkContext, value: object
+    ) -> None:
+        """Reject invalid values from a configured hook."""
+        tmp_context.settings._settings = tmp_context.settings._settings.model_copy(
+            update={"wheels": WheelSettings(build_number_hook=Mock(return_value=value))}
+        )
+        req = Requirement("pkg")
+
+        with pytest.raises(ValueError, match=r"build_number_hook.*nonnegative integer"):
+            wheels.get_base_build_tag(ctx=tmp_context, req=req, version=Version("1.0"))
+
+    def test_hook_is_skipped_for_prebuilt_wheels(
+        self, tmp_context: context.WorkContext
+    ) -> None:
+        """The publisher sets the build tag on prebuilt wheels."""
+        hook = Mock()
+        tmp_context.settings._settings = tmp_context.settings._settings.model_copy(
+            update={"wheels": WheelSettings(build_number_hook=hook)}
+        )
+        _configure_package(tmp_context, _source_yaml("pypi-prebuilt"))
+        req = Requirement("pkg")
+
+        tag = wheels.get_base_build_tag(
+            ctx=tmp_context, req=req, version=Version("1.0")
+        )
+
+        assert tag == ()
+        hook.assert_not_called()
 
 
 def _sbom_of_built_wheel(
