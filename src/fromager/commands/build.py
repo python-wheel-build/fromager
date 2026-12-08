@@ -569,15 +569,14 @@ def _is_wheel_built(
                 logger.debug("could not parse candidate wheel %s", url, exc_info=True)
                 continue
 
-            # The publisher owns the build number of a pre-built wheel.
-            # Changelog tags apply only to wheels Fromager builds.
+            # The publisher owns the build tag of a prebuilt wheel.
             if not pbi.pre_built:
                 # Keep hook validation errors visible instead of treating them as
                 # a cache miss.
                 expected_tag = wheels.get_build_tag(
                     ctx=wkctx,
                     req=req,
-                    version=candidate_version,
+                    version=resolved_version,
                     wheel_tags=wheel_tags,
                 )
                 build_tag = expected_tag if expected_tag else (0, "")
@@ -589,7 +588,8 @@ def _is_wheel_built(
                     and existing_build_tag[1] == build_tag[1]
                 ):
                     raise ValueError(
-                        f"{dist_name}: changelog for version {candidate_version} is inconsistent. Found build tag {existing_build_tag} but expected {build_tag}"
+                        f"{dist_name} {resolved_version}: cached build tag "
+                        f"{existing_build_tag} is higher than expected {build_tag}"
                     )
                 if existing_build_tag != build_tag:
                     logger.info(

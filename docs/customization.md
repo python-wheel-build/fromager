@@ -451,8 +451,9 @@ returning `["cuda13", "torch2.10"]` produces `2_cuda13_torch2.10`.
 
 **Important notes:**
 
-- The hook runs only when the package has a changelog-derived build tag. It
-  is skipped when there is no changelog entry or the package is prebuilt.
+- The hook runs when the changelog or the build number hook supplies a base tag.
+  This includes an explicit zero from the build number hook. Fromager skips the
+  suffix hook for prebuilt wheels.
 - Return a sequence of strings, not a single string or bytes object. Each
   segment must be non-empty and contain only ASCII letters, digits, or dots.
   Map variant names with other characters to distinct valid segments.
@@ -464,6 +465,43 @@ returning `["cuda13", "torch2.10"]` produces `2_cuda13_torch2.10`.
   configured variant.
 - Installers do not use build tags to select a variant. Keep incompatible
   variants in separate package indexes.
+
+### Build number hook
+
+```{versionadded} 0.107.0
+```
+
+The `build_number_hook` supplies the numeric part of the build tag for source
+wheels. If you do not configure this hook, Fromager derives the number from
+the changelog.
+
+```yaml
+wheels:
+  build_number_hook: "myproject.hooks:build_number_hook"
+```
+
+Use an importable callable with this signature.
+
+```python
+from packaging.requirements import Requirement
+from packaging.version import Version
+
+from fromager.context import WorkContext
+
+
+def build_number_hook(
+    *, ctx: WorkContext, req: Requirement, version: Version
+) -> int: ...
+```
+
+The hook returns a nonnegative integer. The `version` argument is the resolved
+public version without any local version label. Use `req.name` for the package
+name and `ctx.variant` for the active variant.
+
+The hook must return the same number for the same package, version, variant,
+and configuration. Fromager uses it when stamping source wheels and checking
+the cache, so the hook must work before a wheel exists. The project that
+supplies the hook checks its build numbers in CI before it starts a build.
 
 ## Process hooks
 

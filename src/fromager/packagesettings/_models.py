@@ -60,12 +60,10 @@ class WheelSettings(pydantic.BaseModel):
     ``version``, and ``wheel_tags`` and returns
     ``Sequence[str]`` of suffix segments.
 
-    Only invoked when the package already has a non-empty build tag
-    from its changelog entry for the given version; otherwise the hook
-    is skipped and no build tag is added.  The callable must be
-    deterministic and independent of wheel contents, build environment,
-    or ELF metadata so fresh builds and cache lookups compute the same
-    tag.
+    Fromager calls the hook when the changelog or the build number hook
+    supplies a base tag. The callable must be deterministic and
+    independent of wheel contents, build environment, or ELF metadata
+    so fresh builds and cache lookups compute the same tag.
 
     .. note::
 
@@ -77,6 +75,16 @@ class WheelSettings(pydantic.BaseModel):
        architectures for the same variant.
 
     .. versionadded:: 0.99.0
+    """
+
+    build_number_hook: pydantic.ImportString[typing.Callable[..., int]] | None = None
+    """Callable that returns a nonnegative integer for a source wheel.
+
+    The callable receives keyword-only arguments ``ctx``, ``req``, and
+    ``version``. The version excludes the local version label. The
+    callable must work before a wheel exists.
+
+    .. versionadded:: 0.107.0
     """
 
 

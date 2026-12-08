@@ -72,6 +72,36 @@ def _validate_build_tag_segments(segments: list[str]) -> None:
             )
 
 
+def get_base_build_tag(
+    *,
+    ctx: context.WorkContext,
+    req: Requirement,
+    version: Version,
+) -> BuildTag:
+    """Return the build tag before applying the suffix hook.
+
+    Use the configured build number hook for source wheels. The hook
+    receives the public version. Without a hook, use the changelog tag.
+
+    .. versionadded:: 0.107.0
+    """
+    pbi = ctx.package_build_info(req)
+    if pbi.pre_built:
+        return ()
+
+    hook = ctx.settings.build_number_hook
+    if hook is None:
+        return pbi.build_tag(version)
+
+    number = hook(ctx=ctx, req=req, version=Version(version.public))
+    if type(number) is not int or number < 0:
+        raise ValueError(
+            f"{req.name} {version}: build_number_hook must return a nonnegative "
+            f"integer, got {number!r}"
+        )
+    return (number, "")
+
+
 def get_build_tag(
     *,
     ctx: context.WorkContext,
@@ -81,16 +111,16 @@ def get_build_tag(
 ) -> BuildTag:
     """Compute the full build tag including any hook-provided suffix.
 
-    Calls ``pbi.build_tag(version)`` for the numeric base, then invokes
-    the configured ``build_tag_hook`` (if any) to append variant
-    suffix segments.  The hook should use *wheel_tags* only to
-    distinguish platlib from purelib wheels, not for platform-specific
-    decisions.
+    Pass the resolved source version to compute the base and suffix. The
+    suffix hook should use *wheel_tags* only to distinguish platlib from
+    purelib wheels.
 
     .. versionadded:: 0.99.0
+
+    .. versionchanged:: 0.107.0
+       Use the build number hook when configured.
     """
-    pbi = ctx.package_build_info(req)
-    base_tag = pbi.build_tag(version)
+    base_tag = get_base_build_tag(ctx=ctx, req=req, version=version)
     if not base_tag:
         return base_tag
 

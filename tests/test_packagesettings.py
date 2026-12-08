@@ -1,3 +1,4 @@
+import math
 import os
 import pathlib
 import traceback
@@ -1586,9 +1587,23 @@ wheels:
         )
         assert settings.build_tag_hook is os.path.join
 
-    def test_settings_build_tag_hook_none_when_unset(self) -> None:
-        """Settings.build_tag_hook is None when not configured."""
-        sf = SettingsFile.from_string("")
+    def test_settings_build_number_hook_property(self) -> None:
+        """Settings.build_number_hook loads the configured callable."""
+        settings = Settings(
+            settings=SettingsFile.from_string(
+                'wheels:\n  build_number_hook: "math:floor"\n'
+            ),
+            package_settings=[],
+            variant="cpu",
+            patches_dir=pathlib.Path("/tmp"),
+            max_jobs=None,
+        )
+        assert settings.build_number_hook is math.floor
+
+    @pytest.mark.parametrize("yaml_str", ["", "wheels: {}"])
+    def test_settings_hooks_none_when_unset(self, yaml_str: str) -> None:
+        """Both wheel tag hooks are optional."""
+        sf = SettingsFile.from_string(yaml_str)
         settings = Settings(
             settings=sf,
             package_settings=[],
@@ -1597,3 +1612,4 @@ wheels:
             max_jobs=None,
         )
         assert settings.build_tag_hook is None
+        assert settings.build_number_hook is None

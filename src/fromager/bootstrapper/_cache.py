@@ -85,8 +85,9 @@ def _look_for_existing_wheel(
     resolved_version: Version,
     search_in: pathlib.Path,
 ) -> tuple[pathlib.Path | None, pathlib.Path | None]:
-    pbi = ctx.package_build_info(req)
-    base_build_tag = pbi.build_tag(resolved_version)
+    base_build_tag = wheels.get_base_build_tag(
+        ctx=ctx, req=req, version=resolved_version
+    )
     logger.info(
         f"looking for existing wheel for version {resolved_version} with build tag {base_build_tag} in {search_in}"
     )
@@ -160,13 +161,10 @@ def _download_wheel_from_cache(
             logger.warning(f"could not parse cached wheel {wheel_url}: {err}")
             continue
 
-        pbi = ctx.package_build_info(req)
         expected_build_tag = wheels.get_build_tag(
             ctx=ctx, req=req, version=resolved_version, wheel_tags=wheel_tags
         )
         logger.info(f"has expected build tag {expected_build_tag}")
-        changelogs = pbi.get_changelog(resolved_version)
-        logger.debug(f"has change logs {changelogs}")
 
         if expected_build_tag and expected_build_tag != actual_build_tag:
             logger.info(
