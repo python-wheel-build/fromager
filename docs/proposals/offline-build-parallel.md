@@ -84,8 +84,8 @@ does not close either issue.
 - **Git source resolvers** ([#1205](https://github.com/python-wheel-build/fromager/issues/1205),
   [#1206](https://github.com/python-wheel-build/fromager/issues/1206)):
   offline mode depends on bootstrap producing source trees and sdists for
-  packages using the git-clone source resolvers. That support is under
-  review in [#1414](https://github.com/python-wheel-build/fromager/pull/1414).
+  packages using the git-clone source resolvers. That support landed in
+  [#1414](https://github.com/python-wheel-build/fromager/pull/1414).
   Offline mode does not change how sources are prepared.
 - **Build-tag acceptance** ([#1360](https://github.com/python-wheel-build/fromager/issues/1360)):
   offline mode applies the same wheel acceptance rules as an online
@@ -109,10 +109,14 @@ avoid repeating the preparation work, and the prepared sdist remains a
 required artifact for each package built from source.
 
 Offline mode skips the four source and environment preparation phases listed
-above and does not use external source or wheel servers. It still runs the
-wheel build and its applicable post-build hooks. The workspace therefore needs
-to contain the prepared source, metadata, source distribution, and build
-environment for each package that must be built from source.
+above and does not use external source or wheel servers. Passing
+`--cache-wheel-server-url` or `--build-wheel-server-url` together with
+`--offline` is an error: the flags name servers the offline build never
+consults, and rejecting them fails fast instead of silently ignoring them.
+The offline build still runs the wheel build and its applicable post-build
+hooks. The workspace therefore needs to contain the prepared source,
+metadata, source distribution, and build environment for each package that
+must be built from source.
 
 Like an online build, the offline build removes each package's source tree
 and build environment once its wheel is built. A rerun after a mid-run
@@ -187,9 +191,18 @@ git operations and Rust vendoring), and tools such as Bazel may fetch
 dependencies during the wheel build. These packages are unsupported by
 their nature as packages that require network access during the build.
 
+Settings hooks also run in offline mode. The build tag and build number hooks
+are invoked whenever the expected wheel build tag is computed, during the
+wheel-reuse check as well as the build itself, so they must work without
+network access. A hook that reaches the network makes its package unbuildable
+offline, the same way as a package that requires network access during the
+build.
+
 The offline build does not consult remote wheel caches or package indexes.
 Each graph node is checked against the local wheel repositories, the
 downloads and pre-built directories, to decide whether it needs to be built.
+Offline mode reads those directories directly and does not start the local
+wheel server, so wheel reuse needs no networking, not even loopback.
 Wheels built by Fromager are reused when their build tag matches the
 expected tag, as in an online build, while pre-built packages are reused
 from the local wheel repositories instead of their configured wheel server.
