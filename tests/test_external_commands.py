@@ -176,3 +176,44 @@ def test_format_exception_formats_chained_exceptions() -> None:
         assert "Higher level error" in formatted
         assert "because" in formatted
         assert "Root cause" in formatted
+
+
+@mock.patch("fromager.external_commands.network_isolation_cmd", return_value=["x"])
+@mock.patch(
+    "subprocess.check_output",
+    side_effect=subprocess.CalledProcessError(
+        1, ["x", "true"], output=b"unshare: write failed: Operation not permitted\n"
+    ),
+)
+def test_detect_network_isolation_error_includes_output(
+    m_check_output: mock.Mock, m_network_isolation_cmd: mock.Mock
+) -> None:
+    with pytest.raises(ValueError) as excinfo:
+        external_commands.detect_network_isolation()
+    assert str(excinfo.value) == "unshare: write failed: Operation not permitted"
+    assert isinstance(excinfo.value.__cause__, subprocess.CalledProcessError)
+
+
+@mock.patch("fromager.external_commands.network_isolation_cmd", return_value=["x"])
+@mock.patch(
+    "subprocess.check_output",
+    side_effect=subprocess.CalledProcessError(1, ["x", "true"], output=b""),
+)
+def test_detect_network_isolation_error_without_output(
+    m_check_output: mock.Mock, m_network_isolation_cmd: mock.Mock
+) -> None:
+    with pytest.raises(ValueError, match="returned non-zero exit status 1"):
+        external_commands.detect_network_isolation()
+
+
+@mock.patch("fromager.external_commands.network_isolation_cmd", return_value=["x"])
+@mock.patch(
+    "subprocess.check_output",
+    side_effect=FileNotFoundError(2, "No such file or directory", "unshare"),
+)
+def test_detect_network_isolation_oserror(
+    m_check_output: mock.Mock, m_network_isolation_cmd: mock.Mock
+) -> None:
+    """Missing wrapper script also raises ValueError with the cause."""
+    with pytest.raises(ValueError, match="No such file or directory"):
+        external_commands.detect_network_isolation()

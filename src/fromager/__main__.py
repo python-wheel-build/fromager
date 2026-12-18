@@ -23,15 +23,6 @@ logger = logging.getLogger(__name__)
 
 _DEBUG = False
 
-try:
-    external_commands.detect_network_isolation()
-except Exception as e:
-    SUPPORTS_NETWORK_ISOLATION: bool = False
-    NETWORK_ISOLATION_ERROR: str | None = str(e)
-else:
-    SUPPORTS_NETWORK_ISOLATION = True
-    NETWORK_ISOLATION_ERROR = None
-
 
 @click.group()
 @click.version_option(
@@ -156,9 +147,8 @@ else:
 )
 @click.option(
     "--network-isolation/--no-network-isolation",
-    default=SUPPORTS_NETWORK_ISOLATION,
-    help="Build sdist and when with network isolation (unshare -cn)",
-    show_default=True,
+    default=external_commands.NETWORK_ISOLATION is not None,
+    help="Build sdists and wheels with network isolation (unshare -cn), on by default on Linux",
 )
 @click.option(
     "--min-release-age",
@@ -245,24 +235,19 @@ def main(
     # if ctx.invoked_subcommand is None
     if ctx.invoked_subcommand is not None:
         cmd = main.commands[str(ctx.invoked_subcommand)]
-        do_show = getattr(cmd, "_fromager_show_build_settings", False)
-        if do_show:
+        if isinstance(cmd, clickext.BuildCommand):
             logger.info(f"primary settings file: {settings_file}")
             logger.info(f"per-package settings dir: {settings_dir}")
             logger.info(f"variant: {variant}")
             logger.info(f"patches dir: {patches_dir}")
             logger.info(f"maximum concurrent jobs: {jobs}")
             logger.info(f"constraints files: {', '.join(constraints_files)}")
-            logger.info(f"network isolation: {network_isolation}")
             if build_wheel_server_url:
                 logger.info(f"external build wheel server: {build_wheel_server_url}")
             else:
                 logger.info("using internal build wheel server")
             overrides.log_overrides()
             hooks.log_hooks()
-
-    if network_isolation and not SUPPORTS_NETWORK_ISOLATION:
-        ctx.fail(f"network isolation is not available: {NETWORK_ISOLATION_ERROR}")
 
     wkctx = context.WorkContext(
         active_settings=packagesettings.Settings.from_files(

@@ -1,13 +1,17 @@
 import contextlib
+import logging
 import os
 import pathlib
 import sys
 import typing
 
 import click
+from click.core import ParameterSource
 from packaging.version import Version
 
-from . import requirements_file
+from . import context, external_commands, requirements_file
+
+logger = logging.getLogger(__name__)
 
 
 @contextlib.contextmanager
@@ -84,3 +88,38 @@ class RequirementType(click.ParamType):
                 param,
                 ctx,
             )
+
+
+class BuildCommand(click.Command):
+    """A command that builds packages.
+
+    Build commands log the network isolation setting and verify that
+    isolation is available when it is enabled. Both run in ``invoke``,
+    after argument parsing, so ``--help`` and non-build commands work on
+    hosts without network isolation support.
+    """
+
+    def invoke(self, ctx: click.Context) -> typing.Any:
+        wkctx = ctx.find_object(context.WorkContext)
+        # the main group callback always attaches a WorkContext before
+        # any subcommand runs
+        assert wkctx is not None
+        source = ctx.find_root().get_parameter_source("network_isolation")
+        if not wkctx.network_isolation and source == ParameterSource.DEFAULT:
+            logger.warning(
+                "network isolation: False (not supported on %s); builds "
+                "have network access, use --no-network-isolation to "
+                "silence this",
+                sys.platform,
+            )
+        else:
+            logger.info(f"network isolation: {wkctx.network_isolation}")
+        if wkctx.network_isolation:
+            try:
+                external_commands.detect_network_isolation()
+            except ValueError as err:
+                ctx.fail(
+                    f"network isolation is not available: {err}; "
+                    "use --no-network-isolation to build without it"
+                )
+        return super().invoke(ctx)

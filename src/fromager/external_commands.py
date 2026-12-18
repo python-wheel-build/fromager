@@ -37,11 +37,19 @@ def detect_network_isolation() -> None:
 
     unshare needs 'unshare' and 'clone' syscall. Docker's seccomp policy
     blocks these syscalls. Podman's policy allows them.
+
+    Raises ValueError when network isolation is not supported. The message
+    includes the output of the failed check, which explains the cause.
     """
     cmd = network_isolation_cmd()
     if os.name == "posix":
         check = [*cmd, "true"]
-        subprocess.check_output(check, stderr=subprocess.STDOUT)
+        try:
+            subprocess.check_output(check, stderr=subprocess.STDOUT)
+        except (subprocess.CalledProcessError, OSError) as err:
+            output = getattr(err, "output", b"") or b""
+            message = output.decode("utf-8", errors="replace").strip()
+            raise ValueError(message or str(err)) from err
 
 
 class NetworkIsolationError(subprocess.CalledProcessError):
