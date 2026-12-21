@@ -480,14 +480,16 @@ def prepare_source(
             raise ValueError(
                 f"cannot prepare source with download kind {download_kind}"
             )
-    prepare_source_details = overrides.find_and_invoke(
-        req.name,
-        "prepare_source",
-        default_fn,
-        ctx=ctx,
-        req=req,
-        source_filename=source_filename,
-        version=version,
+    prepare_source_details: pathlib.Path | tuple[pathlib.Path, ...] = (
+        overrides.find_and_invoke(
+            req.name,
+            "prepare_source",
+            default_fn,
+            ctx=ctx,
+            req=req,
+            source_filename=source_filename,
+            version=version,
+        )
     )
     source_root_dir: pathlib.Path
     if not isinstance(prepare_source_details, tuple):

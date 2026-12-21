@@ -236,7 +236,7 @@ def find_source_dir(
             return source_dir
         raise ValueError(f"looked for {source_dir} and did not find")
 
-    sdist_name = overrides.find_and_invoke(
+    sdist_name: str | None = overrides.find_and_invoke(
         req.name,
         "expected_source_archive_name",
         default_expected_source_archive_name,
