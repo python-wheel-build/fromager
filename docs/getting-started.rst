@@ -57,7 +57,7 @@ The output below is redacted for brevity. Missing sections are replaced with ``.
    11:17:49 INFO patches dir: overrides/patches
    11:17:49 INFO maximum concurrent jobs: None
    11:17:49 INFO constraints file: None
-   11:17:49 INFO network isolation: False
+   11:17:49 INFO network isolation: True
    11:17:49 INFO cache wheel server url: None
    11:17:49 INFO bootstrapping 'cpu' variant of [<Requirement('pydantic-core==2.18.4')>]
    11:17:49 INFO no previous bootstrap data

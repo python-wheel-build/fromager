@@ -175,7 +175,7 @@ def prepare_source(
     print(source_root_dir)
 
 
-@step.command()
+@step.command(cls=clickext.BuildCommand)
 @click.argument("dist_name")
 @click.argument("dist_version", type=clickext.PackageVersion())
 @click.pass_obj
@@ -228,7 +228,7 @@ def _find_source_root_dir(
     )
 
 
-@step.command()
+@step.command(cls=clickext.BuildCommand)
 @click.option(
     "--wheel-server-url",
     default="",
@@ -265,7 +265,7 @@ def prepare_build(
     requirement_ctxvar.reset(token)
 
 
-@step.command()
+@step.command(cls=clickext.BuildCommand)
 @click.option(
     "--wheel-server-url",
     default="",

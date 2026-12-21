@@ -1,5 +1,8 @@
+import logging
 import pathlib
+from unittest import mock
 
+import pytest
 import requests_mock
 from click.testing import CliRunner
 
@@ -158,3 +161,131 @@ KNOWN_COMMANDS: set[str] = {
 def test_registered_eps() -> None:
     registered = {c.name for c in commands}
     assert registered == KNOWN_COMMANDS
+
+
+@mock.patch(
+    "fromager.external_commands.detect_network_isolation",
+    side_effect=ValueError("unshare: failed"),
+)
+@mock.patch("fromager.commands.bootstrap.bootstrap.callback")
+def test_network_isolation_unavailable_fails(
+    m_bootstrap: mock.Mock,
+    m_detect: mock.Mock,
+    tmp_path: pathlib.Path,
+    cli_runner: CliRunner,
+) -> None:
+    result = cli_runner.invoke(
+        fromager,
+        ["-O", str(tmp_path), "--network-isolation", "bootstrap", "pkg"],
+    )
+    assert result.exit_code == 2
+    assert "network isolation is not available: unshare: failed" in result.output
+    assert "--no-network-isolation" in result.output
+
+
+@mock.patch("fromager.external_commands.detect_network_isolation")
+@mock.patch("fromager.commands.bootstrap.bootstrap.callback")
+def test_no_network_isolation_skips_check(
+    m_bootstrap: mock.Mock,
+    m_detect: mock.Mock,
+    tmp_path: pathlib.Path,
+    cli_runner: CliRunner,
+) -> None:
+    result = cli_runner.invoke(
+        fromager,
+        ["-O", str(tmp_path), "--no-network-isolation", "bootstrap", "pkg"],
+    )
+    assert result.exit_code == 0, result.output
+    m_detect.assert_not_called()
+
+
+@mock.patch(
+    "fromager.external_commands.detect_network_isolation",
+    side_effect=ValueError("unshare: failed"),
+)
+def test_non_build_command_skips_isolation_check(
+    m_detect: mock.Mock, tmp_path: pathlib.Path, cli_runner: CliRunner
+) -> None:
+    """Commands that do not build work on hosts without network isolation."""
+    result = cli_runner.invoke(
+        fromager,
+        ["-O", str(tmp_path), "canonicalize", "pkg"],
+    )
+    assert result.exit_code == 0, result.output
+    m_detect.assert_not_called()
+
+
+@mock.patch(
+    "fromager.external_commands.detect_network_isolation",
+    side_effect=ValueError("unshare: failed"),
+)
+def test_build_command_help_works_without_isolation(
+    m_detect: mock.Mock,
+    cli_runner: CliRunner,
+) -> None:
+    """--help must work even when network isolation is not available."""
+    result = cli_runner.invoke(fromager, ["bootstrap", "--help"])
+    assert result.exit_code == 0, result.output
+    m_detect.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "args,level",
+    [
+        ([], logging.WARNING),
+        (["--no-network-isolation"], logging.INFO),
+    ],
+)
+@mock.patch("fromager.commands.bootstrap.bootstrap.callback")
+def test_network_isolation_unsupported_platform_log(
+    m_bootstrap: mock.Mock,
+    tmp_path: pathlib.Path,
+    cli_runner: CliRunner,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    args: list[str],
+    level: int,
+) -> None:
+    """Warn only when isolation is off by default, not when opted out."""
+    option = next(p for p in fromager.params if p.name == "network_isolation")
+    monkeypatch.setattr(option, "default", False)
+    with caplog.at_level(logging.INFO, logger="fromager.clickext"):
+        result = cli_runner.invoke(fromager, ["-O", str(tmp_path), *args, "bootstrap"])
+    assert result.exit_code == 0, result.output
+    records = [
+        r for r in caplog.records if r.getMessage().startswith("network isolation")
+    ]
+    assert len(records) == 1
+    assert records[0].levelno == level
+
+
+@pytest.mark.parametrize(
+    "args,level",
+    [
+        ([], logging.WARNING),
+        (["--no-network-isolation"], logging.INFO),
+    ],
+)
+@mock.patch("fromager.commands.step.build_wheel.callback")
+def test_step_build_command_isolation_log(
+    m_build_wheel: mock.Mock,
+    tmp_path: pathlib.Path,
+    cli_runner: CliRunner,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    args: list[str],
+    level: int,
+) -> None:
+    """The isolation log also covers build commands nested in a group."""
+    option = next(p for p in fromager.params if p.name == "network_isolation")
+    monkeypatch.setattr(option, "default", False)
+    with caplog.at_level(logging.INFO, logger="fromager.clickext"):
+        result = cli_runner.invoke(
+            fromager, ["-O", str(tmp_path), *args, "step", "build-wheel", "pkg", "1.0"]
+        )
+    assert result.exit_code == 0, result.output
+    records = [
+        r for r in caplog.records if r.getMessage().startswith("network isolation")
+    ]
+    assert len(records) == 1
+    assert records[0].levelno == level
